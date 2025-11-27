@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
     <title>Tower Defence</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Telegram WebApp -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         :root { color-scheme: dark; }
         body {
@@ -48,12 +50,15 @@
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight text-yellow-300">Tower Defence</h1>
-                    <p class="text-xs sm:text-sm text-white/70">Тапните по башне → улучшить/продать. Выберите башню → тап по клетке для установки.</p>
+                    <p class="text-xs sm:text-sm text-white/70">
+                        Тапните по башне → улучшить/продать. Выберите башню → тап по клетке для установки.<br />
+                        По окончании игры результат отправится в Telegram-бота и попадёт в общий рейтинг.
+                    </p>
                 </div>
 
                 <div class="chip rounded-xl px-3 py-2 text-xs sm:text-sm shrink-0">
                     <div class="flex items-center gap-2">
-                        <span class="text-white/70">Рекорд:</span>
+                        <span class="text-white/70">Рекорд (локально):</span>
                         <span id="bestWave" class="font-bold text-yellow-200">1</span>
                     </div>
                     <div class="flex items-center gap-2 mt-1">
@@ -134,8 +139,15 @@
     <div id="gameOver" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4">
         <div class="bg-gray-900 text-white p-6 sm:p-8 rounded-2xl text-center max-w-md w-full border border-white/10">
             <h2 class="text-3xl sm:text-4xl font-extrabold mb-3 text-red-400">GAME OVER</h2>
-            <p class="text-base sm:text-lg mb-2">Вы дожили до волны <span id="finalWave" class="font-extrabold text-yellow-300"></span></p>
-            <p class="text-sm sm:text-base text-white/70 mb-5">Рекорд: <span id="finalBestWave" class="font-bold"></span></p>
+            <p class="text-base sm:text-lg mb-2">
+                Вы дожили до волны <span id="finalWave" class="font-extrabold text-yellow-300"></span>
+            </p>
+            <p class="text-sm sm:text-base text-white/70 mb-2">
+                Локальный рекорд: <span id="finalBestWave" class="font-bold"></span>
+            </p>
+            <p class="text-xs sm:text-sm text-white/60 mb-5">
+                Результат этой партии отправлен в Telegram-бота и участвует в общем рейтинге.
+            </p>
             <button id="restart" class="btn bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-xl font-extrabold">
                 🔄 Начать заново
             </button>
@@ -145,6 +157,18 @@
     <script>
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
+
+        // Telegram WebApp init
+        let tg = null;
+        if (window.Telegram && Telegram.WebApp) {
+            tg = Telegram.WebApp;
+            try {
+                tg.expand && tg.expand();
+                tg.ready && tg.ready();
+            } catch (e) {
+                console.warn('Telegram WebApp init error', e);
+            }
+        }
 
         const CELL_SIZE = 40;
         const ROWS = 15;
@@ -221,7 +245,6 @@
         };
 
         function pickEnemyTypeForWave(wave) {
-            // общепринято: постепенно добавляем типы и делаем разные весы
             const pool = [];
             pool.push({ key: 'normal', w: 70 });
             if (wave >= 3) pool.push({ key: 'fast', w: 35 });
@@ -287,12 +310,10 @@
                 projectiles: [],
                 effects: [],
 
-                // управление
                 selectedTowerType: null,
                 selectedTowerId: null,
                 hoverCell: null,
 
-                // волны
                 waveInProgress: false,
                 enemiesSpawned: 0,
                 enemiesPerWave: 6,
@@ -300,13 +321,11 @@
                 lastSpawnMs: 0,
                 interWaveCooldownMs: 0,
 
-                // время
                 simTimeMs: 0,
                 speed: 1,
                 paused: false,
                 autoWave: true,
 
-                // системное
                 gameOver: false
             };
         }
@@ -344,7 +363,6 @@
             update(dt) {
                 if (this.pathIndex >= path.length - 1) return true;
 
-                // эффекты
                 if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 6);
 
                 if (this.slowRemaining > 0) {
@@ -355,7 +373,6 @@
                     }
                 }
 
-                // движение с "съеданием" шага (важно при x3)
                 let remaining = dt;
                 while (remaining > 0 && this.pathIndex < path.length - 1) {
                     const next = path[this.pathIndex + 1];
@@ -364,7 +381,6 @@
                     const dy = target.y - this.y;
                     const d = Math.hypot(dx, dy);
 
-                    // прогресс (для приоритета цели "первый")
                     const segStart = cellCenter(path[this.pathIndex].x, path[this.pathIndex].y);
                     const segLen = Math.max(1, Math.hypot(target.x - segStart.x, target.y - segStart.y));
                     this.progress = this.pathIndex + (1 - d / segLen);
@@ -376,7 +392,6 @@
                         this.pathIndex++;
                         if (this.pathIndex >= path.length - 1) return true;
 
-                        // потраченное время на сегмент
                         const used = d / Math.max(1e-6, this.speed);
                         remaining = Math.max(0, remaining - used);
                     } else {
@@ -397,7 +412,6 @@
 
             applySlow(mult, durationMs) {
                 const m = clamp(mult, 0.1, 1);
-                // если уже замедлен — берём более сильное замедление
                 const currentMult = this.speed / this.baseSpeed;
                 const nextMult = Math.min(currentMult, m);
                 this.speed = this.baseSpeed * nextMult;
@@ -405,7 +419,6 @@
             }
 
             draw() {
-                // тело
                 ctx.save();
                 if (this.hitFlash > 0) {
                     ctx.shadowColor = 'rgba(255,255,255,0.35)';
@@ -417,7 +430,6 @@
                 ctx.fill();
                 ctx.restore();
 
-                // хп бар
                 const w = 34;
                 const h = 5;
                 ctx.fillStyle = 'rgba(0,0,0,0.7)';
@@ -425,7 +437,6 @@
                 ctx.fillStyle = '#10B981';
                 ctx.fillRect(this.x - w / 2, this.y - this.radius - 16, w * clamp(this.hp / this.maxHp, 0, 1), h);
 
-                // обводка если замедлен
                 if (this.slowRemaining > 0) {
                     ctx.strokeStyle = 'rgba(6, 182, 212, 0.95)';
                     ctx.lineWidth = 2;
@@ -443,7 +454,7 @@
                 this.y = y;
                 this.type = typeKey;
                 this.level = 1;
-                this.targetMode = 'closest'; // closest | first | strong | weak
+                this.targetMode = 'closest';
 
                 this.totalInvested = towerTypes[typeKey].cost;
 
@@ -511,13 +522,11 @@
             }
 
             draw(isSelected = false) {
-                // корпус башни
                 ctx.save();
                 ctx.translate(this.x, this.y);
                 ctx.fillStyle = this.stats.color;
                 ctx.fillRect(-16, -16, 32, 32);
 
-                // уровень
                 ctx.fillStyle = 'rgba(0,0,0,0.55)';
                 ctx.fillRect(-16, 10, 32, 14);
                 ctx.fillStyle = '#fff';
@@ -565,7 +574,6 @@
 
                 const step = this.stats.projectileSpeed * dt;
                 if (d <= step + 8) {
-                    // попадание
                     this.onHit({ x: this.target.x, y: this.target.y });
                     return true;
                 }
@@ -578,7 +586,6 @@
             onHit(hitPos) {
                 const didAOE = !!this.stats.splashRadius;
 
-                // основной урон по цели
                 const killed = this.target.takeDamage(this.stats.damage);
                 if (this.stats.slow) {
                     this.target.applySlow(this.stats.slow, this.stats.slowDurationMs);
@@ -593,7 +600,6 @@
                     }
                 }
 
-                // AOE
                 if (didAOE) {
                     const r = this.stats.splashRadius;
                     const splashDmg = Math.round(this.stats.damage * this.stats.splashMultiplier);
@@ -632,7 +638,6 @@
                     });
                 }
 
-                // лёгкая вибрация на телефонах
                 try {
                     if (window.navigator && navigator.vibrate) navigator.vibrate(8);
                 } catch (_) {}
@@ -647,11 +652,9 @@
         }
 
         function drawGrid() {
-            // фон клетки
             ctx.fillStyle = '#0f3460';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // путь
             ctx.fillStyle = 'rgba(42,42,62, 0.95)';
             for (let i = 0; i < path.length - 1; i++) {
                 const start = path[i];
@@ -672,7 +675,6 @@
                 }
             }
 
-            // сетка
             ctx.strokeStyle = 'rgba(22,33,62,0.85)';
             ctx.lineWidth = 1;
             for (let i = 0; i <= COLS; i++) {
@@ -688,7 +690,6 @@
                 ctx.stroke();
             }
 
-            // старт/финиш
             const start = cellCenter(path[0].x, path[0].y);
             const end = cellCenter(path[path.length - 1].x, path[path.length - 1].y);
             ctx.fillStyle = 'rgba(34, 197, 94, 0.9)';
@@ -757,7 +758,6 @@
             gameState.lastSpawnMs = gameState.simTimeMs;
             gameState.interWaveCooldownMs = 0;
 
-            // небольшой аванс на волну
             gameState.coins += 10 + Math.floor(gameState.wave * 2);
         }
 
@@ -765,14 +765,11 @@
             gameState.waveInProgress = false;
             gameState.wave++;
 
-            // масштабирование сложности
             gameState.enemiesPerWave = 6 + gameState.wave * 2;
             gameState.spawnDelayMs = Math.max(320, 860 - gameState.wave * 22);
 
-            // награда за волну
             gameState.coins += 45 + gameState.wave * 10;
 
-            // автостарт
             if (gameState.autoWave) {
                 gameState.interWaveCooldownMs = 1600;
             }
@@ -780,7 +777,6 @@
 
         function setSelectedTowerType(typeKey) {
             gameState.selectedTowerType = typeKey;
-            // при выборе типа строительства снимаем выбор башни
             gameState.selectedTowerId = null;
             hideTowerPanel();
 
@@ -813,10 +809,22 @@
             return gameState.towers.find(t => t.id === gameState.selectedTowerId) || null;
         }
 
+        function targetModeLabel(mode) {
+            switch (mode) {
+                case 'first': return 'Первый';
+                case 'strong': return 'Сильный';
+                case 'weak': return 'Слабый';
+                case 'closest':
+                default: return 'Ближайший';
+            }
+        }
+
         function showTowerPanel(tower) {
             const modeLabel = targetModeLabel(tower.targetMode);
             $('towerTitle').textContent = `${tower.stats.name} • Lv ${tower.level}`;
-            $('towerStatsLine').textContent = `Урон: ${tower.stats.damage} • Дальность: ${tower.stats.range} • Скорострельность: ${(1000 / tower.stats.fireRate).toFixed(2)}/с • Цель: ${modeLabel}`;
+            $('towerStatsLine').textContent =
+                `Урон: ${tower.stats.damage} • Дальность: ${tower.stats.range} • ` +
+                `Скорострельность: ${(1000 / tower.stats.fireRate).toFixed(2)}/с • Цель: ${modeLabel}`;
 
             const upCost = tower.getUpgradeCost();
             $('upgradeTower').textContent = `⬆️ Улучшить (${upCost}💰)`;
@@ -834,16 +842,6 @@
             $('towerPanel').classList.add('hidden');
         }
 
-        function targetModeLabel(mode) {
-            switch (mode) {
-                case 'first': return 'Первый';
-                case 'strong': return 'Сильный';
-                case 'weak': return 'Слабый';
-                case 'closest':
-                default: return 'Ближайший';
-            }
-        }
-
         function updateUI() {
             $('lives').textContent = gameState.lives;
             $('coins').textContent = gameState.coins;
@@ -851,7 +849,6 @@
             $('enemies').textContent = gameState.enemies.length;
             $('bestWave').textContent = bestWave;
 
-            // статус
             let status = 'Ожидание';
             if (gameState.gameOver) status = 'Поражение';
             else if (gameState.paused) status = 'Пауза';
@@ -865,7 +862,6 @@
 
             $('startWave').disabled = gameState.waveInProgress || gameState.gameOver;
 
-            // скорость
             const speedBtns = [
                 { id: 'speed1', v: 1 },
                 { id: 'speed2', v: 2 },
@@ -887,7 +883,6 @@
                 $('autoWaveBtn').classList.remove('glow');
             }
 
-            // панель выбранной башни
             const sel = getSelectedTower();
             if (sel) showTowerPanel(sel);
         }
@@ -923,14 +918,12 @@
             const valid = canPlaceTower(cx, cy);
             const stats = computeTowerStats(gameState.selectedTowerType, 1);
 
-            // подсветка клетки
             ctx.save();
             ctx.globalAlpha = 0.30;
             ctx.fillStyle = valid ? '#22C55E' : '#EF4444';
             ctx.fillRect(cx * CELL_SIZE + 2, cy * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
             ctx.restore();
 
-            // круг дальности
             const c = cellCenter(cx, cy);
             ctx.save();
             ctx.globalAlpha = 0.22;
@@ -941,7 +934,6 @@
             ctx.stroke();
             ctx.restore();
 
-            // призрачная башня
             ctx.save();
             ctx.globalAlpha = 0.65;
             ctx.fillStyle = stats.color;
@@ -958,7 +950,6 @@
         let lastTs = 0;
 
         function update(dt) {
-            // спавн врагов
             if (gameState.waveInProgress) {
                 if (gameState.simTimeMs - gameState.lastSpawnMs >= gameState.spawnDelayMs) {
                     spawnEnemy();
@@ -973,7 +964,6 @@
                 }
             }
 
-            // враги
             for (let i = gameState.enemies.length - 1; i >= 0; i--) {
                 const e = gameState.enemies[i];
                 const reached = e.update(dt);
@@ -987,12 +977,10 @@
                 }
             }
 
-            // башни
             for (const t of gameState.towers) {
                 t.update(dt);
             }
 
-            // снаряды
             for (let i = gameState.projectiles.length - 1; i >= 0; i--) {
                 const p = gameState.projectiles[i];
                 const done = p.update(dt);
@@ -1001,8 +989,9 @@
 
             updateEffects(dt);
 
-            // окончание волны
-            if (gameState.waveInProgress && gameState.enemies.length === 0 && gameState.enemiesSpawned >= gameState.enemiesPerWave) {
+            if (gameState.waveInProgress &&
+                gameState.enemies.length === 0 &&
+                gameState.enemiesSpawned >= gameState.enemiesPerWave) {
                 finishWave();
             }
         }
@@ -1010,28 +999,17 @@
         function draw() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             drawGrid();
-
             drawPlacementPreview();
-
-            // выбранная башня (дальность под всеми элементами)
             drawSelectedTowerRange();
 
-            // враги
             for (const e of gameState.enemies) e.draw();
-
-            // башни
             const selected = getSelectedTower();
             for (const t of gameState.towers) {
                 t.draw(selected && t.id === selected.id);
             }
-
-            // снаряды
             for (const p of gameState.projectiles) p.draw();
-
-            // эффекты
             drawEffects();
 
-            // подсказка паузы
             if (gameState.paused && !gameState.gameOver) {
                 ctx.save();
                 ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -1051,10 +1029,7 @@
             lastTs = ts;
 
             if (!gameState.gameOver) {
-                if (gameState.paused) {
-                    // не даём dt накапливаться при долгой паузе
-                    gameState.simTimeMs += 0;
-                } else {
+                if (!gameState.paused) {
                     const dt = rawDt * gameState.speed;
                     gameState.simTimeMs += dt * 1000;
                     update(dt);
@@ -1066,6 +1041,32 @@
             requestAnimationFrame(gameLoop);
         }
 
+        // Отправка результата в Telegram-бота
+        function sendResultToTelegram() {
+            if (!tg || !tg.sendData) return;
+
+            const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
+            const displayName = user.username || user.first_name || 'Игрок';
+
+            const payload = {
+                action: 'save_score',
+                game_id: 'tower_defence',
+                game_name: 'Tower Defence',
+                name: displayName,
+                score: gameState.wave,
+                wave: gameState.wave,
+                coins: gameState.coins,
+                duration_ms: Math.round(gameState.simTimeMs)
+            };
+
+            try {
+                tg.sendData(JSON.stringify(payload));
+                console.log('Result sent to bot', payload);
+            } catch (e) {
+                console.error('Failed to send result to Telegram', e);
+            }
+        }
+
         function endGame() {
             gameState.gameOver = true;
             $('finalWave').textContent = gameState.wave;
@@ -1075,9 +1076,11 @@
             $('finalBestWave').textContent = bestWave;
 
             $('gameOver').classList.remove('hidden');
+
+            // Отправляем результат в Telegram
+            sendResultToTelegram();
         }
 
-        // Управление (тач + мышь): pointer events
         function handlePointerMove(e) {
             if (!gameState.selectedTowerType) return;
             const p = getCanvasPosFromEvent(e);
@@ -1094,7 +1097,6 @@
             const cx = Math.floor(p.x / CELL_SIZE);
             const cy = Math.floor(p.y / CELL_SIZE);
 
-            // строительство
             if (gameState.selectedTowerType) {
                 gameState.hoverCell = { cx, cy };
                 if (canPlaceTower(cx, cy)) {
@@ -1112,7 +1114,6 @@
                 return;
             }
 
-            // выбор башни
             const tower = findTowerAt(p.x, p.y);
             if (tower) {
                 gameState.selectedTowerId = tower.id;
@@ -1120,7 +1121,6 @@
                 return;
             }
 
-            // тап по пустому месту — снять выбор
             gameState.selectedTowerId = null;
             hideTowerPanel();
         }
@@ -1128,7 +1128,6 @@
         canvas.addEventListener('pointermove', handlePointerMove);
         canvas.addEventListener('pointerdown', handlePointerDown);
 
-        // Кнопки башен
         $('basicTower').addEventListener('click', () => {
             if (gameState.coins >= towerTypes.basic.cost && !gameState.gameOver) setSelectedTowerType('basic');
         });
@@ -1140,25 +1139,20 @@
         });
         $('cancelBuild').addEventListener('click', () => cancelBuild());
 
-        // Волны
         $('startWave').addEventListener('click', () => startWave());
 
-        // Скорость
         $('speed1').addEventListener('click', () => gameState.speed = 1);
         $('speed2').addEventListener('click', () => gameState.speed = 2);
         $('speed3').addEventListener('click', () => gameState.speed = 3);
 
-        // Пауза
         $('pauseBtn').addEventListener('click', () => {
             if (gameState.gameOver) return;
             gameState.paused = !gameState.paused;
             if (!gameState.paused) {
-                // сбросим таймер кадра, чтобы не было скачка
                 lastTs = 0;
             }
         });
 
-        // Авто-волна
         $('autoWaveBtn').addEventListener('click', () => {
             gameState.autoWave = !gameState.autoWave;
             if (gameState.autoWave && !gameState.waveInProgress && !gameState.gameOver) {
@@ -1166,7 +1160,6 @@
             }
         });
 
-        // Панель башни
         $('closeTowerPanel').addEventListener('click', () => {
             gameState.selectedTowerId = null;
             hideTowerPanel();
@@ -1207,7 +1200,6 @@
             showTowerPanel(t);
         });
 
-        // Рестарт
         $('restart').addEventListener('click', () => {
             gameState = makeInitialState();
             $('gameOver').classList.add('hidden');
@@ -1216,13 +1208,11 @@
             lastTs = 0;
         });
 
-        // Инициализация
         function init() {
             gameState = makeInitialState();
             $('finalBestWave').textContent = bestWave;
             $('bestWave').textContent = bestWave;
 
-            // стартовая подсветка
             gameState.speed = 1;
             gameState.autoWave = true;
             updateUI();
