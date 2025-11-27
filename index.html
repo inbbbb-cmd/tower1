@@ -45,6 +45,11 @@
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-4">
 
+    <!-- Бейдж версии -->
+    <div class="fixed top-1 right-2 text-[10px] sm:text-xs text-white/40 select-none">
+        v0.4.0
+    </div>
+
     <div class="w-full max-w-[980px] text-white">
         <div class="flex flex-col gap-3">
             <div class="flex items-start justify-between gap-3">
@@ -136,9 +141,15 @@
             </div>
 
             <div class="mt-3 grid grid-cols-2 sm:flex gap-2">
-                <button id="upgradeTower" class="btn px-4 py-3 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-black font-extrabold">⬆️ Улучшить</button>
-                <button id="sellTower" class="btn px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold">💸 Продать</button>
-                <button id="cycleTarget" class="btn px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold">🎯 Цель: Ближайший</button>
+                <button id="upgradeTower" class="btn px-4 py-3 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-black font-extrabold">
+                    ⬆️ Улучшить
+                </button>
+                <button id="sellTower" class="btn px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold">
+                    💸 Продать
+                </button>
+                <button id="cycleTarget" class="btn px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold">
+                    🎯 Цель: Ближайший
+                </button>
             </div>
         </div>
     </div>
@@ -184,7 +195,7 @@
 
         const $ = (id) => document.getElementById(id);
 
-        // --- ЛОКАЦИИ / КАРТЫ (только визуал, маршрут генерируется отдельно) ---
+        // --- ЛОКАЦИИ / КАРТЫ (визуал, маршрут генерируется отдельно) ---
         const LOCATIONS = [
             {
                 name: 'Горный перевал',
@@ -215,7 +226,7 @@
         // --- Генератор случайного маршрута ---
         function generateRandomPath() {
             const points = [];
-            // старт где-то не у самых краёв по вертикали
+            // старт не у самых краёв по вертикали
             let x = 0;
             let y = 2 + Math.floor(Math.random() * (ROWS - 4)); // [2 .. ROWS-3]
             points.push({ x, y });
