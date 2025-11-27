@@ -23,7 +23,7 @@
             background: #0f3460;
             box-shadow: 0 18px 38px rgba(0, 0, 0, 0.55);
             border-radius: 12px;
-            touch-action: none; /* важно для тач-управления */
+            touch-action: none;
             width: min(94vw, 920px);
             height: auto;
             display: block;
@@ -80,6 +80,12 @@
                 </div>
                 <div class="chip rounded-xl px-3 py-2">
                     👹 Враги: <span id="enemies" class="font-bold text-purple-300">0</span>
+                </div>
+                <div class="chip rounded-xl px-3 py-2">
+                    🗺 Локация: <span id="locationName" class="font-bold text-sky-300">—</span>
+                </div>
+                <div class="chip rounded-xl px-3 py-2">
+                    🎯 Глава: <span id="regionLevel" class="font-bold text-pink-300">1</span>
                 </div>
 
                 <div class="chip rounded-xl px-2 py-2 flex items-center gap-2 justify-center sm:ml-auto">
@@ -173,19 +179,86 @@
         const CELL_SIZE = 40;
         const ROWS = 15;
         const COLS = 20;
+        const MAX_TOWER_LEVEL = 6; // базовый 1 + 5 апгрейдов
 
         const $ = (id) => document.getElementById(id);
 
-        const path = [
-            {x: 0, y: 7},
-            {x: 5, y: 7},
-            {x: 5, y: 3},
-            {x: 10, y: 3},
-            {x: 10, y: 11},
-            {x: 15, y: 11},
-            {x: 15, y: 7},
-            {x: 19, y: 7}
+        // --- ЛОКАЦИИ / КАРТЫ ---
+        const LOCATIONS = [
+            {
+                name: 'Горный перевал',
+                background: '#0f3460',
+                pathColor: 'rgba(42,42,62,0.95)',
+                startColor: 'rgba(34, 197, 94, 0.9)',
+                endColor: 'rgba(239, 68, 68, 0.9)',
+                path: [
+                    {x: 0, y: 7},
+                    {x: 5, y: 7},
+                    {x: 5, y: 3},
+                    {x: 10, y: 3},
+                    {x: 10, y: 11},
+                    {x: 15, y: 11},
+                    {x: 15, y: 7},
+                    {x: 19, y: 7}
+                ]
+            },
+            {
+                name: 'Лесной тракт',
+                background: '#123524',
+                pathColor: 'rgba(24,56,32,0.95)',
+                startColor: 'rgba(74, 222, 128, 0.9)',
+                endColor: 'rgba(248, 113, 113, 0.9)',
+                path: [
+                    {x: 0, y: 4},
+                    {x: 4, y: 4},
+                    {x: 4, y: 9},
+                    {x: 9, y: 9},
+                    {x: 9, y: 2},
+                    {x: 14, y: 2},
+                    {x: 14, y: 10},
+                    {x: 19, y: 10}
+                ]
+            },
+            {
+                name: 'Пустынный каньон',
+                background: '#3b2f1a',
+                pathColor: 'rgba(64,48,24,0.95)',
+                startColor: 'rgba(190, 242, 100, 0.9)',
+                endColor: 'rgba(248, 113, 113, 0.9)',
+                path: [
+                    {x: 0, y: 9},
+                    {x: 3, y: 9},
+                    {x: 3, y: 5},
+                    {x: 8, y: 5},
+                    {x: 8, y: 12},
+                    {x: 13, y: 12},
+                    {x: 13, y: 6},
+                    {x: 19, y: 6}
+                ]
+            }
         ];
+
+        let currentLocationIndex = 0;
+        let path = LOCATIONS[currentLocationIndex].path;
+
+        function applyLocationVisuals() {
+            const loc = LOCATIONS[currentLocationIndex];
+            canvas.style.backgroundColor = loc.background;
+            const el = $('locationName');
+            if (el) el.textContent = loc.name;
+        }
+
+        function changeLocationRandom() {
+            const prev = currentLocationIndex;
+            if (LOCATIONS.length <= 1) return;
+            let idx = prev;
+            while (idx === prev) {
+                idx = Math.floor(Math.random() * LOCATIONS.length);
+            }
+            currentLocationIndex = idx;
+            path = LOCATIONS[currentLocationIndex].path;
+            applyLocationVisuals();
+        }
 
         function cellCenter(cx, cy) {
             return { x: cx * CELL_SIZE + CELL_SIZE / 2, y: cy * CELL_SIZE + CELL_SIZE / 2 };
@@ -241,7 +314,8 @@
         const enemyArchetypes = {
             normal: { name: 'Обычный', hp: 100, speed: 62, radius: 15, color: '#8B5CF6', reward: 10 },
             fast:   { name: 'Быстрый',  hp: 72,  speed: 98, radius: 13, color: '#F59E0B', reward: 9 },
-            tank:   { name: 'Танк',     hp: 190, speed: 46, radius: 18, color: '#10B981', reward: 14 }
+            tank:   { name: 'Танк',     hp: 190, speed: 46, radius: 18, color: '#10B981', reward: 14 },
+            boss:   { name: 'Босс',     hp: 800, speed: 40, radius: 22, color: '#F97316', reward: 80 }
         };
 
         function pickEnemyTypeForWave(wave) {
@@ -325,6 +399,8 @@
                 speed: 1,
                 paused: false,
                 autoWave: true,
+
+                locationLevel: 1,
 
                 gameOver: false
             };
@@ -652,10 +728,12 @@
         }
 
         function drawGrid() {
-            ctx.fillStyle = '#0f3460';
+            const loc = LOCATIONS[currentLocationIndex];
+
+            ctx.fillStyle = loc.background;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            ctx.fillStyle = 'rgba(42,42,62, 0.95)';
+            ctx.fillStyle = loc.pathColor;
             for (let i = 0; i < path.length - 1; i++) {
                 const start = path[i];
                 const end = path[i + 1];
@@ -692,11 +770,11 @@
 
             const start = cellCenter(path[0].x, path[0].y);
             const end = cellCenter(path[path.length - 1].x, path[path.length - 1].y);
-            ctx.fillStyle = 'rgba(34, 197, 94, 0.9)';
+            ctx.fillStyle = loc.startColor;
             ctx.beginPath();
             ctx.arc(start.x, start.y, 7, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
+            ctx.fillStyle = loc.endColor;
             ctx.beginPath();
             ctx.arc(end.x, end.y, 7, 0, Math.PI * 2);
             ctx.fill();
@@ -743,7 +821,15 @@
 
         function spawnEnemy() {
             if (gameState.enemiesSpawned >= gameState.enemiesPerWave) return;
-            const kind = pickEnemyTypeForWave(gameState.wave);
+
+            let kind;
+            // каждая 10-я волна — первый моб босс
+            if (gameState.wave % 10 === 0 && gameState.enemiesSpawned === 0) {
+                kind = 'boss';
+            } else {
+                kind = pickEnemyTypeForWave(gameState.wave);
+            }
+
             gameState.enemies.push(new Enemy(kind));
             gameState.enemiesSpawned++;
             gameState.lastSpawnMs = gameState.simTimeMs;
@@ -761,6 +847,18 @@
             gameState.coins += 10 + Math.floor(gameState.wave * 2);
         }
 
+        function handleLocationProgression() {
+            const prevLevel = gameState.locationLevel;
+            const newLevel = 1 + Math.floor((gameState.wave - 1) / 5);
+            if (newLevel > prevLevel) {
+                gameState.locationLevel = newLevel;
+                changeLocationRandom();
+                // небольшой бонус за новую локацию
+                gameState.coins += 40 * newLevel;
+                gameState.lives = Math.min(gameState.lives + 2, 20);
+            }
+        }
+
         function finishWave() {
             gameState.waveInProgress = false;
             gameState.wave++;
@@ -769,6 +867,9 @@
             gameState.spawnDelayMs = Math.max(320, 860 - gameState.wave * 22);
 
             gameState.coins += 45 + gameState.wave * 10;
+
+            // прогресс по "главам" и смена локации
+            handleLocationProgression();
 
             if (gameState.autoWave) {
                 gameState.interWaveCooldownMs = 1600;
@@ -827,8 +928,15 @@
                 `Скорострельность: ${(1000 / tower.stats.fireRate).toFixed(2)}/с • Цель: ${modeLabel}`;
 
             const upCost = tower.getUpgradeCost();
-            $('upgradeTower').textContent = `⬆️ Улучшить (${upCost}💰)`;
-            $('upgradeTower').disabled = gameState.coins < upCost;
+            const maxed = tower.level >= MAX_TOWER_LEVEL;
+
+            if (maxed) {
+                $('upgradeTower').textContent = `⬆️ Макс. уровень`;
+                $('upgradeTower').disabled = true;
+            } else {
+                $('upgradeTower').textContent = `⬆️ Улучшить (${upCost}💰)`;
+                $('upgradeTower').disabled = gameState.coins < upCost;
+            }
 
             const sellValue = tower.getSellValue();
             $('sellTower').textContent = `💸 Продать (+${sellValue}💰)`;
@@ -848,10 +956,16 @@
             $('wave').textContent = gameState.wave;
             $('enemies').textContent = gameState.enemies.length;
             $('bestWave').textContent = bestWave;
+            $('regionLevel').textContent = gameState.locationLevel;
+
+            const loc = LOCATIONS[currentLocationIndex];
+            const locEl = $('locationName');
+            if (locEl) locEl.textContent = loc.name;
 
             let status = 'Ожидание';
             if (gameState.gameOver) status = 'Поражение';
             else if (gameState.paused) status = 'Пауза';
+            else if (gameState.waveInProgress && gameState.wave % 10 === 0) status = 'Босс-волна';
             else if (gameState.waveInProgress) status = 'Волна идёт';
             else status = gameState.autoWave ? 'Готово (авто)' : 'Готово';
             $('status').textContent = status;
@@ -1077,7 +1191,6 @@
 
             $('gameOver').classList.remove('hidden');
 
-            // Отправляем результат в Telegram
             sendResultToTelegram();
         }
 
@@ -1168,6 +1281,8 @@
         $('upgradeTower').addEventListener('click', () => {
             const t = getSelectedTower();
             if (!t || gameState.gameOver) return;
+            if (t.level >= MAX_TOWER_LEVEL) return;
+
             const cost = t.getUpgradeCost();
             if (gameState.coins < cost) return;
 
@@ -1202,6 +1317,9 @@
 
         $('restart').addEventListener('click', () => {
             gameState = makeInitialState();
+            currentLocationIndex = 0;
+            path = LOCATIONS[currentLocationIndex].path;
+            applyLocationVisuals();
             $('gameOver').classList.add('hidden');
             hideTowerPanel();
             cancelBuild();
@@ -1210,6 +1328,10 @@
 
         function init() {
             gameState = makeInitialState();
+            currentLocationIndex = 0;
+            path = LOCATIONS[currentLocationIndex].path;
+            applyLocationVisuals();
+
             $('finalBestWave').textContent = bestWave;
             $('bestWave').textContent = bestWave;
 
