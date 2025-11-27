@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <title>Tower Defence</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        :root { color-scheme: dark; }
+        body {
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(1000px 600px at 50% 0%, #222255 0%, #121224 55%, #0b0b14 100%);
+            font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji","Segoe UI Emoji";
+            overscroll-behavior: none;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        #gameCanvas {
+            border: 2px solid #1b2a4a;
+            background: #0f3460;
+            box-shadow: 0 18px 38px rgba(0, 0, 0, 0.55);
+            border-radius: 12px;
+            touch-action: none; /* важно для тач-управления */
+            width: min(94vw, 920px);
+            height: auto;
+            display: block;
+        }
+        .btn {
+            transition: transform 0.12s ease, filter 0.12s ease, background-color 0.12s ease;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .chip {
+            border: 1px solid rgba(255,255,255,0.14);
+            background: rgba(0,0,0,0.25);
+            backdrop-filter: blur(8px);
+        }
+        .glow {
+            box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.28), 0 0 20px rgba(250, 204, 21, 0.15);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-4">
+
+    <div class="w-full max-w-[980px] text-white">
+        <div class="flex flex-col gap-3">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight text-yellow-300">Tower Defence</h1>
+                    <p class="text-xs sm:text-sm text-white/70">Тапните по башне → улучшить/продать. Выберите башню → тап по клетке для установки.</p>
+                </div>
+
+                <div class="chip rounded-xl px-3 py-2 text-xs sm:text-sm shrink-0">
+                    <div class="flex items-center gap-2">
+                        <span class="text-white/70">Рекорд:</span>
+                        <span id="bestWave" class="font-bold text-yellow-200">1</span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span class="text-white/70">Статус:</span>
+                        <span id="status" class="font-semibold">Ожидание</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-4 items-center justify-between">
+                <div class="chip rounded-xl px-3 py-2">
+                    ❤️ Жизни: <span id="lives" class="font-bold text-red-300">20</span>
+                </div>
+                <div class="chip rounded-xl px-3 py-2">
+                    💰 Монеты: <span id="coins" class="font-bold text-yellow-300">200</span>
+                </div>
+                <div class="chip rounded-xl px-3 py-2">
+                    📊 Волна: <span id="wave" class="font-bold text-green-300">1</span>
+                </div>
+                <div class="chip rounded-xl px-3 py-2">
+                    👹 Враги: <span id="enemies" class="font-bold text-purple-300">0</span>
+                </div>
+
+                <div class="chip rounded-xl px-2 py-2 flex items-center gap-2 justify-center sm:ml-auto">
+                    <span class="text-white/70 text-xs sm:text-sm">Скорость:</span>
+                    <button id="speed1" class="btn px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-sm font-bold">1×</button>
+                    <button id="speed2" class="btn px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-sm font-bold">2×</button>
+                    <button id="speed3" class="btn px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-sm font-bold">3×</button>
+                    <button id="pauseBtn" class="btn px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-sm font-bold">⏸</button>
+                    <button id="autoWaveBtn" class="btn px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-sm font-bold" title="Авто-старт следующей волны">🔁</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-3 sm:mt-4 flex items-center justify-center">
+            <canvas id="gameCanvas" width="800" height="600"></canvas>
+        </div>
+
+        <div class="mt-3 sm:mt-4 flex flex-wrap gap-2 sm:gap-3 justify-center">
+            <button id="basicTower" class="btn bg-blue-600 hover:bg-blue-500 text-white px-4 py-3 rounded-xl font-semibold text-sm sm:text-base">
+                🏹 Базовая <span class="text-white/80">(50💰)</span>
+            </button>
+            <button id="cannonTower" class="btn bg-red-600 hover:bg-red-500 text-white px-4 py-3 rounded-xl font-semibold text-sm sm:text-base">
+                💣 Пушка <span class="text-white/80">(100💰)</span>
+            </button>
+            <button id="iceTower" class="btn bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-3 rounded-xl font-semibold text-sm sm:text-base">
+                ❄️ Ледяная <span class="text-white/80">(150💰)</span>
+            </button>
+            <button id="cancelBuild" class="btn bg-gray-700 hover:bg-gray-600 text-white px-4 py-3 rounded-xl font-semibold text-sm sm:text-base">
+                ✖ Отмена
+            </button>
+            <button id="startWave" class="btn bg-green-600 hover:bg-green-500 text-white px-5 py-3 rounded-xl font-semibold text-sm sm:text-base">
+                ▶️ Старт волны
+            </button>
+        </div>
+    </div>
+
+    <!-- Панель выбранной башни -->
+    <div id="towerPanel" class="hidden fixed left-0 right-0 bottom-0 p-3 sm:p-4">
+        <div class="max-w-[980px] mx-auto chip rounded-2xl p-3 sm:p-4 text-white">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <div class="text-sm sm:text-base text-white/80">Выбрано</div>
+                    <div class="text-lg sm:text-xl font-extrabold" id="towerTitle">Башня</div>
+                    <div class="mt-1 text-xs sm:text-sm text-white/70" id="towerStatsLine">—</div>
+                </div>
+                <button id="closeTowerPanel" class="btn px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 font-bold">✖</button>
+            </div>
+
+            <div class="mt-3 grid grid-cols-2 sm:flex gap-2">
+                <button id="upgradeTower" class="btn px-4 py-3 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-black font-extrabold">⬆️ Улучшить</button>
+                <button id="sellTower" class="btn px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold">💸 Продать</button>
+                <button id="cycleTarget" class="btn px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold">🎯 Цель: Ближайший</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="gameOver" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4">
+        <div class="bg-gray-900 text-white p-6 sm:p-8 rounded-2xl text-center max-w-md w-full border border-white/10">
+            <h2 class="text-3xl sm:text-4xl font-extrabold mb-3 text-red-400">GAME OVER</h2>
+            <p class="text-base sm:text-lg mb-2">Вы дожили до волны <span id="finalWave" class="font-extrabold text-yellow-300"></span></p>
+            <p class="text-sm sm:text-base text-white/70 mb-5">Рекорд: <span id="finalBestWave" class="font-bold"></span></p>
+            <button id="restart" class="btn bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-xl font-extrabold">
+                🔄 Начать заново
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const CELL_SIZE = 40;
+        const ROWS = 15;
+        const COLS = 20;
+
+        const $ = (id) => document.getElementById(id);
+
+        const path = [
+            {x: 0, y: 7},
+            {x: 5, y: 7},
+            {x: 5, y: 3},
+            {x: 10, y: 3},
+            {x: 10, y: 11},
+            {x: 15, y: 11},
+            {x: 15, y: 7},
+            {x: 19, y: 7}
+        ];
+
+        function cellCenter(cx, cy) {
+            return { x: cx * CELL_SIZE + CELL_SIZE / 2, y: cy * CELL_SIZE + CELL_SIZE / 2 };
+        }
+
+        function dist(a, b) {
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            return Math.hypot(dx, dy);
+        }
+
+        function clamp(v, a, b) {
+            return Math.max(a, Math.min(b, v));
+        }
+
+        const towerTypes = {
+            basic: {
+                name: 'Базовая',
+                cost: 50,
+                damage: 18,
+                range: 120,
+                fireRate: 750,
+                color: '#3B82F6',
+                projectileSpeed: 360,
+                projectileRadius: 4
+            },
+            cannon: {
+                name: 'Пушка',
+                cost: 100,
+                damage: 46,
+                range: 98,
+                fireRate: 1550,
+                color: '#EF4444',
+                projectileSpeed: 300,
+                projectileRadius: 5,
+                splashRadius: 60,
+                splashMultiplier: 0.60
+            },
+            ice: {
+                name: 'Ледяная',
+                cost: 150,
+                damage: 10,
+                range: 145,
+                fireRate: 1200,
+                color: '#06B6D4',
+                projectileSpeed: 420,
+                projectileRadius: 4,
+                slow: 0.55,
+                slowDurationMs: 1200
+            }
+        };
+
+        const enemyArchetypes = {
+            normal: { name: 'Обычный', hp: 100, speed: 62, radius: 15, color: '#8B5CF6', reward: 10 },
+            fast:   { name: 'Быстрый',  hp: 72,  speed: 98, radius: 13, color: '#F59E0B', reward: 9 },
+            tank:   { name: 'Танк',     hp: 190, speed: 46, radius: 18, color: '#10B981', reward: 14 }
+        };
+
+        function pickEnemyTypeForWave(wave) {
+            // общепринято: постепенно добавляем типы и делаем разные весы
+            const pool = [];
+            pool.push({ key: 'normal', w: 70 });
+            if (wave >= 3) pool.push({ key: 'fast', w: 35 });
+            if (wave >= 5) pool.push({ key: 'tank', w: 25 });
+
+            const total = pool.reduce((s, p) => s + p.w, 0);
+            let r = Math.random() * total;
+            for (const p of pool) {
+                r -= p.w;
+                if (r <= 0) return p.key;
+            }
+            return 'normal';
+        }
+
+        function computeTowerStats(typeKey, level) {
+            const base = towerTypes[typeKey];
+            const lv = Math.max(1, level);
+            const dmg = Math.round(base.damage * (1 + 0.42 * (lv - 1)));
+            const rng = Math.round(base.range + 10 * (lv - 1));
+            const fr = Math.max(240, Math.round(base.fireRate * Math.pow(0.90, (lv - 1))));
+            const ps = Math.round(base.projectileSpeed * (1 + 0.06 * (lv - 1)));
+
+            const out = {
+                name: base.name,
+                cost: base.cost,
+                damage: dmg,
+                range: rng,
+                fireRate: fr,
+                color: base.color,
+                projectileSpeed: ps,
+                projectileRadius: base.projectileRadius
+            };
+
+            if (base.splashRadius) {
+                out.splashRadius = Math.round(base.splashRadius + 5 * (lv - 1));
+                out.splashMultiplier = base.splashMultiplier;
+            }
+
+            if (base.slow) {
+                out.slow = Math.max(0.35, base.slow - 0.04 * (lv - 1));
+                out.slowDurationMs = base.slowDurationMs + 250 * (lv - 1);
+            }
+
+            return out;
+        }
+
+        function getUpgradeCost(tower) {
+            const base = towerTypes[tower.type].cost;
+            return Math.round(base * (0.90 + 0.60 * tower.level) + 20);
+        }
+
+        let bestWave = Number(localStorage.getItem('td_bestWave') || '1');
+
+        let gameState;
+
+        function makeInitialState() {
+            return {
+                lives: 20,
+                coins: 200,
+                wave: 1,
+                enemies: [],
+                towers: [],
+                projectiles: [],
+                effects: [],
+
+                // управление
+                selectedTowerType: null,
+                selectedTowerId: null,
+                hoverCell: null,
+
+                // волны
+                waveInProgress: false,
+                enemiesSpawned: 0,
+                enemiesPerWave: 6,
+                spawnDelayMs: 850,
+                lastSpawnMs: 0,
+                interWaveCooldownMs: 0,
+
+                // время
+                simTimeMs: 0,
+                speed: 1,
+                paused: false,
+                autoWave: true,
+
+                // системное
+                gameOver: false
+            };
+        }
+
+        class Enemy {
+            constructor(typeKey) {
+                this.kind = typeKey;
+                const arche = enemyArchetypes[typeKey];
+
+                const start = cellCenter(path[0].x, path[0].y);
+                this.x = start.x;
+                this.y = start.y;
+
+                const hpScale = 1 + (gameState.wave - 1) * 0.18;
+                this.maxHp = Math.round(arche.hp * hpScale);
+                this.hp = this.maxHp;
+
+                const speedScale = 1 + (gameState.wave - 1) * 0.018;
+                this.baseSpeed = arche.speed * speedScale;
+                this.speed = this.baseSpeed;
+
+                this.radius = arche.radius;
+                this.color = arche.color;
+
+                const rewardScale = 1 + Math.floor(gameState.wave / 3) * 0.20;
+                this.value = Math.round(arche.reward * rewardScale);
+
+                this.pathIndex = 0;
+                this.progress = 0;
+
+                this.slowRemaining = 0;
+                this.hitFlash = 0;
+            }
+
+            update(dt) {
+                if (this.pathIndex >= path.length - 1) return true;
+
+                // эффекты
+                if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 6);
+
+                if (this.slowRemaining > 0) {
+                    this.slowRemaining -= dt;
+                    if (this.slowRemaining <= 0) {
+                        this.slowRemaining = 0;
+                        this.speed = this.baseSpeed;
+                    }
+                }
+
+                // движение с "съеданием" шага (важно при x3)
+                let remaining = dt;
+                while (remaining > 0 && this.pathIndex < path.length - 1) {
+                    const next = path[this.pathIndex + 1];
+                    const target = cellCenter(next.x, next.y);
+                    const dx = target.x - this.x;
+                    const dy = target.y - this.y;
+                    const d = Math.hypot(dx, dy);
+
+                    // прогресс (для приоритета цели "первый")
+                    const segStart = cellCenter(path[this.pathIndex].x, path[this.pathIndex].y);
+                    const segLen = Math.max(1, Math.hypot(target.x - segStart.x, target.y - segStart.y));
+                    this.progress = this.pathIndex + (1 - d / segLen);
+
+                    const step = this.speed * remaining;
+                    if (d <= step + 0.001) {
+                        this.x = target.x;
+                        this.y = target.y;
+                        this.pathIndex++;
+                        if (this.pathIndex >= path.length - 1) return true;
+
+                        // потраченное время на сегмент
+                        const used = d / Math.max(1e-6, this.speed);
+                        remaining = Math.max(0, remaining - used);
+                    } else {
+                        this.x += (dx / d) * step;
+                        this.y += (dy / d) * step;
+                        remaining = 0;
+                    }
+                }
+
+                return false;
+            }
+
+            takeDamage(dmg) {
+                this.hp -= dmg;
+                this.hitFlash = 1;
+                return this.hp <= 0;
+            }
+
+            applySlow(mult, durationMs) {
+                const m = clamp(mult, 0.1, 1);
+                // если уже замедлен — берём более сильное замедление
+                const currentMult = this.speed / this.baseSpeed;
+                const nextMult = Math.min(currentMult, m);
+                this.speed = this.baseSpeed * nextMult;
+                this.slowRemaining = Math.max(this.slowRemaining, durationMs / 1000);
+            }
+
+            draw() {
+                // тело
+                ctx.save();
+                if (this.hitFlash > 0) {
+                    ctx.shadowColor = 'rgba(255,255,255,0.35)';
+                    ctx.shadowBlur = 12;
+                }
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                // хп бар
+                const w = 34;
+                const h = 5;
+                ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                ctx.fillRect(this.x - w / 2, this.y - this.radius - 16, w, h);
+                ctx.fillStyle = '#10B981';
+                ctx.fillRect(this.x - w / 2, this.y - this.radius - 16, w * clamp(this.hp / this.maxHp, 0, 1), h);
+
+                // обводка если замедлен
+                if (this.slowRemaining > 0) {
+                    ctx.strokeStyle = 'rgba(6, 182, 212, 0.95)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius + 4, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        class Tower {
+            constructor(x, y, typeKey) {
+                this.id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+                this.x = x;
+                this.y = y;
+                this.type = typeKey;
+                this.level = 1;
+                this.targetMode = 'closest'; // closest | first | strong | weak
+
+                this.totalInvested = towerTypes[typeKey].cost;
+
+                this.lastFireMs = 0;
+                this.target = null;
+
+                this.recalc();
+            }
+
+            recalc() {
+                this.stats = computeTowerStats(this.type, this.level);
+            }
+
+            getUpgradeCost() {
+                return getUpgradeCost(this);
+            }
+
+            getSellValue() {
+                return Math.round(this.totalInvested * 0.70);
+            }
+
+            cycleTargetMode() {
+                const order = ['closest', 'first', 'strong', 'weak'];
+                const idx = order.indexOf(this.targetMode);
+                this.targetMode = order[(idx + 1) % order.length];
+            }
+
+            acquireTarget() {
+                const inRange = [];
+                for (const e of gameState.enemies) {
+                    const d = Math.hypot(e.x - this.x, e.y - this.y);
+                    if (d <= this.stats.range) inRange.push({ e, d });
+                }
+                if (!inRange.length) return null;
+
+                switch (this.targetMode) {
+                    case 'first':
+                        inRange.sort((a, b) => (b.e.progress - a.e.progress) || (a.d - b.d));
+                        return inRange[0].e;
+                    case 'strong':
+                        inRange.sort((a, b) => (b.e.hp - a.e.hp) || (a.d - b.d));
+                        return inRange[0].e;
+                    case 'weak':
+                        inRange.sort((a, b) => (a.e.hp - b.e.hp) || (a.d - b.d));
+                        return inRange[0].e;
+                    case 'closest':
+                    default:
+                        inRange.sort((a, b) => a.d - b.d);
+                        return inRange[0].e;
+                }
+            }
+
+            update(dt) {
+                this.target = this.acquireTarget();
+                if (!this.target) return;
+
+                if (gameState.simTimeMs - this.lastFireMs >= this.stats.fireRate) {
+                    this.lastFireMs = gameState.simTimeMs;
+                    this.fire(this.target);
+                }
+            }
+
+            fire(target) {
+                gameState.projectiles.push(new Projectile(this.x, this.y, target, this.stats));
+            }
+
+            draw(isSelected = false) {
+                // корпус башни
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.fillStyle = this.stats.color;
+                ctx.fillRect(-16, -16, 32, 32);
+
+                // уровень
+                ctx.fillStyle = 'rgba(0,0,0,0.55)';
+                ctx.fillRect(-16, 10, 32, 14);
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 11px ui-sans-serif, system-ui';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('Lv ' + this.level, 0, 17);
+
+                if (isSelected) {
+                    ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(-18, -18, 36, 36);
+                }
+                ctx.restore();
+            }
+
+            drawRange(color = null) {
+                ctx.save();
+                ctx.globalAlpha = 0.22;
+                ctx.strokeStyle = color || this.stats.color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.stats.range, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, target, statsSnapshot) {
+                this.x = x;
+                this.y = y;
+                this.target = target;
+                this.stats = { ...statsSnapshot };
+                this.dead = false;
+            }
+
+            update(dt) {
+                if (this.dead) return true;
+                if (!this.target || gameState.enemies.indexOf(this.target) === -1) return true;
+
+                const dx = this.target.x - this.x;
+                const dy = this.target.y - this.y;
+                const d = Math.hypot(dx, dy);
+
+                const step = this.stats.projectileSpeed * dt;
+                if (d <= step + 8) {
+                    // попадание
+                    this.onHit({ x: this.target.x, y: this.target.y });
+                    return true;
+                }
+
+                this.x += (dx / d) * step;
+                this.y += (dy / d) * step;
+                return false;
+            }
+
+            onHit(hitPos) {
+                const didAOE = !!this.stats.splashRadius;
+
+                // основной урон по цели
+                const killed = this.target.takeDamage(this.stats.damage);
+                if (this.stats.slow) {
+                    this.target.applySlow(this.stats.slow, this.stats.slowDurationMs);
+                }
+
+                if (killed) {
+                    const idx = gameState.enemies.indexOf(this.target);
+                    if (idx !== -1) {
+                        const reward = gameState.enemies[idx].value;
+                        gameState.enemies.splice(idx, 1);
+                        gameState.coins += reward;
+                    }
+                }
+
+                // AOE
+                if (didAOE) {
+                    const r = this.stats.splashRadius;
+                    const splashDmg = Math.round(this.stats.damage * this.stats.splashMultiplier);
+                    for (let i = gameState.enemies.length - 1; i >= 0; i--) {
+                        const e = gameState.enemies[i];
+                        const dd = Math.hypot(e.x - hitPos.x, e.y - hitPos.y);
+                        if (dd <= r) {
+                            const dead = e.takeDamage(splashDmg);
+                            if (dead) {
+                                const reward = e.value;
+                                gameState.enemies.splice(i, 1);
+                                gameState.coins += reward;
+                            }
+                        }
+                    }
+
+                    gameState.effects.push({
+                        type: 'explosion',
+                        x: hitPos.x,
+                        y: hitPos.y,
+                        r: 0,
+                        maxR: r,
+                        life: 0.28,
+                        t: 0
+                    });
+                } else {
+                    gameState.effects.push({
+                        type: 'hit',
+                        x: hitPos.x,
+                        y: hitPos.y,
+                        r: 0,
+                        maxR: 18,
+                        life: 0.18,
+                        t: 0,
+                        color: this.stats.color
+                    });
+                }
+
+                // лёгкая вибрация на телефонах
+                try {
+                    if (window.navigator && navigator.vibrate) navigator.vibrate(8);
+                } catch (_) {}
+            }
+
+            draw() {
+                ctx.fillStyle = this.stats.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.stats.projectileRadius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawGrid() {
+            // фон клетки
+            ctx.fillStyle = '#0f3460';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // путь
+            ctx.fillStyle = 'rgba(42,42,62, 0.95)';
+            for (let i = 0; i < path.length - 1; i++) {
+                const start = path[i];
+                const end = path[i + 1];
+
+                if (start.x === end.x) {
+                    const minY = Math.min(start.y, end.y);
+                    const maxY = Math.max(start.y, end.y);
+                    for (let y = minY; y <= maxY; y++) {
+                        ctx.fillRect(start.x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                    }
+                } else {
+                    const minX = Math.min(start.x, end.x);
+                    const maxX = Math.max(start.x, end.x);
+                    for (let x = minX; x <= maxX; x++) {
+                        ctx.fillRect(x * CELL_SIZE, start.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                    }
+                }
+            }
+
+            // сетка
+            ctx.strokeStyle = 'rgba(22,33,62,0.85)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= COLS; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * CELL_SIZE, 0);
+                ctx.lineTo(i * CELL_SIZE, canvas.height);
+                ctx.stroke();
+            }
+            for (let i = 0; i <= ROWS; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, i * CELL_SIZE);
+                ctx.lineTo(canvas.width, i * CELL_SIZE);
+                ctx.stroke();
+            }
+
+            // старт/финиш
+            const start = cellCenter(path[0].x, path[0].y);
+            const end = cellCenter(path[path.length - 1].x, path[path.length - 1].y);
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.9)';
+            ctx.beginPath();
+            ctx.arc(start.x, start.y, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
+            ctx.beginPath();
+            ctx.arc(end.x, end.y, 7, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function isPathCell(x, y) {
+            for (let i = 0; i < path.length - 1; i++) {
+                const start = path[i];
+                const end = path[i + 1];
+
+                if (start.x === end.x) {
+                    const minY = Math.min(start.y, end.y);
+                    const maxY = Math.max(start.y, end.y);
+                    if (x === start.x && y >= minY && y <= maxY) return true;
+                } else {
+                    const minX = Math.min(start.x, end.x);
+                    const maxX = Math.max(start.x, end.x);
+                    if (y === start.y && x >= minX && x <= maxX) return true;
+                }
+            }
+            return false;
+        }
+
+        function canPlaceTower(cx, cy) {
+            if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return false;
+            if (isPathCell(cx, cy)) return false;
+            for (const t of gameState.towers) {
+                const tx = Math.floor(t.x / CELL_SIZE);
+                const ty = Math.floor(t.y / CELL_SIZE);
+                if (tx === cx && ty === cy) return false;
+            }
+            return true;
+        }
+
+        function getCanvasPosFromEvent(e) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            return {
+                x: (e.clientX - rect.left) * scaleX,
+                y: (e.clientY - rect.top) * scaleY
+            };
+        }
+
+        function spawnEnemy() {
+            if (gameState.enemiesSpawned >= gameState.enemiesPerWave) return;
+            const kind = pickEnemyTypeForWave(gameState.wave);
+            gameState.enemies.push(new Enemy(kind));
+            gameState.enemiesSpawned++;
+            gameState.lastSpawnMs = gameState.simTimeMs;
+        }
+
+        function startWave() {
+            if (gameState.gameOver) return;
+            if (gameState.waveInProgress) return;
+
+            gameState.waveInProgress = true;
+            gameState.enemiesSpawned = 0;
+            gameState.lastSpawnMs = gameState.simTimeMs;
+            gameState.interWaveCooldownMs = 0;
+
+            // небольшой аванс на волну
+            gameState.coins += 10 + Math.floor(gameState.wave * 2);
+        }
+
+        function finishWave() {
+            gameState.waveInProgress = false;
+            gameState.wave++;
+
+            // масштабирование сложности
+            gameState.enemiesPerWave = 6 + gameState.wave * 2;
+            gameState.spawnDelayMs = Math.max(320, 860 - gameState.wave * 22);
+
+            // награда за волну
+            gameState.coins += 45 + gameState.wave * 10;
+
+            // автостарт
+            if (gameState.autoWave) {
+                gameState.interWaveCooldownMs = 1600;
+            }
+        }
+
+        function setSelectedTowerType(typeKey) {
+            gameState.selectedTowerType = typeKey;
+            // при выборе типа строительства снимаем выбор башни
+            gameState.selectedTowerId = null;
+            hideTowerPanel();
+
+            document.querySelectorAll('#basicTower, #cannonTower, #iceTower').forEach(btn => btn.classList.remove('glow'));
+            if (typeKey === 'basic') $('basicTower').classList.add('glow');
+            if (typeKey === 'cannon') $('cannonTower').classList.add('glow');
+            if (typeKey === 'ice') $('iceTower').classList.add('glow');
+        }
+
+        function cancelBuild() {
+            gameState.selectedTowerType = null;
+            gameState.hoverCell = null;
+            document.querySelectorAll('#basicTower, #cannonTower, #iceTower').forEach(btn => btn.classList.remove('glow'));
+        }
+
+        function findTowerAt(px, py) {
+            let best = null;
+            let bestD = Infinity;
+            for (const t of gameState.towers) {
+                const d = Math.hypot(t.x - px, t.y - py);
+                if (d < 22 && d < bestD) {
+                    best = t;
+                    bestD = d;
+                }
+            }
+            return best;
+        }
+
+        function getSelectedTower() {
+            return gameState.towers.find(t => t.id === gameState.selectedTowerId) || null;
+        }
+
+        function showTowerPanel(tower) {
+            const modeLabel = targetModeLabel(tower.targetMode);
+            $('towerTitle').textContent = `${tower.stats.name} • Lv ${tower.level}`;
+            $('towerStatsLine').textContent = `Урон: ${tower.stats.damage} • Дальность: ${tower.stats.range} • Скорострельность: ${(1000 / tower.stats.fireRate).toFixed(2)}/с • Цель: ${modeLabel}`;
+
+            const upCost = tower.getUpgradeCost();
+            $('upgradeTower').textContent = `⬆️ Улучшить (${upCost}💰)`;
+            $('upgradeTower').disabled = gameState.coins < upCost;
+
+            const sellValue = tower.getSellValue();
+            $('sellTower').textContent = `💸 Продать (+${sellValue}💰)`;
+
+            $('cycleTarget').textContent = `🎯 Цель: ${modeLabel}`;
+
+            $('towerPanel').classList.remove('hidden');
+        }
+
+        function hideTowerPanel() {
+            $('towerPanel').classList.add('hidden');
+        }
+
+        function targetModeLabel(mode) {
+            switch (mode) {
+                case 'first': return 'Первый';
+                case 'strong': return 'Сильный';
+                case 'weak': return 'Слабый';
+                case 'closest':
+                default: return 'Ближайший';
+            }
+        }
+
+        function updateUI() {
+            $('lives').textContent = gameState.lives;
+            $('coins').textContent = gameState.coins;
+            $('wave').textContent = gameState.wave;
+            $('enemies').textContent = gameState.enemies.length;
+            $('bestWave').textContent = bestWave;
+
+            // статус
+            let status = 'Ожидание';
+            if (gameState.gameOver) status = 'Поражение';
+            else if (gameState.paused) status = 'Пауза';
+            else if (gameState.waveInProgress) status = 'Волна идёт';
+            else status = gameState.autoWave ? 'Готово (авто)' : 'Готово';
+            $('status').textContent = status;
+
+            $('basicTower').disabled = gameState.coins < towerTypes.basic.cost || gameState.gameOver;
+            $('cannonTower').disabled = gameState.coins < towerTypes.cannon.cost || gameState.gameOver;
+            $('iceTower').disabled = gameState.coins < towerTypes.ice.cost || gameState.gameOver;
+
+            $('startWave').disabled = gameState.waveInProgress || gameState.gameOver;
+
+            // скорость
+            const speedBtns = [
+                { id: 'speed1', v: 1 },
+                { id: 'speed2', v: 2 },
+                { id: 'speed3', v: 3 }
+            ];
+            for (const b of speedBtns) {
+                const el = $(b.id);
+                if (gameState.speed === b.v) {
+                    el.classList.add('glow');
+                } else {
+                    el.classList.remove('glow');
+                }
+            }
+
+            $('pauseBtn').textContent = gameState.paused ? '▶️' : '⏸';
+            if (gameState.autoWave) {
+                $('autoWaveBtn').classList.add('glow');
+            } else {
+                $('autoWaveBtn').classList.remove('glow');
+            }
+
+            // панель выбранной башни
+            const sel = getSelectedTower();
+            if (sel) showTowerPanel(sel);
+        }
+
+        function updateEffects(dt) {
+            for (let i = gameState.effects.length - 1; i >= 0; i--) {
+                const fx = gameState.effects[i];
+                fx.t += dt;
+                const p = clamp(fx.t / fx.life, 0, 1);
+                fx.r = fx.maxR * p;
+                if (p >= 1) gameState.effects.splice(i, 1);
+            }
+        }
+
+        function drawEffects() {
+            for (const fx of gameState.effects) {
+                const p = clamp(fx.t / fx.life, 0, 1);
+                const alpha = (1 - p) * (fx.type === 'explosion' ? 0.55 : 0.45);
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.lineWidth = fx.type === 'explosion' ? 4 : 3;
+                ctx.strokeStyle = fx.type === 'explosion' ? 'rgba(255,255,255,0.9)' : (fx.color || 'rgba(255,255,255,0.9)');
+                ctx.beginPath();
+                ctx.arc(fx.x, fx.y, fx.r, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        function drawPlacementPreview() {
+            if (!gameState.selectedTowerType || !gameState.hoverCell) return;
+            const { cx, cy } = gameState.hoverCell;
+            const valid = canPlaceTower(cx, cy);
+            const stats = computeTowerStats(gameState.selectedTowerType, 1);
+
+            // подсветка клетки
+            ctx.save();
+            ctx.globalAlpha = 0.30;
+            ctx.fillStyle = valid ? '#22C55E' : '#EF4444';
+            ctx.fillRect(cx * CELL_SIZE + 2, cy * CELL_SIZE + 2, CELL_SIZE - 4, CELL_SIZE - 4);
+            ctx.restore();
+
+            // круг дальности
+            const c = cellCenter(cx, cy);
+            ctx.save();
+            ctx.globalAlpha = 0.22;
+            ctx.strokeStyle = stats.color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, stats.range, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            // призрачная башня
+            ctx.save();
+            ctx.globalAlpha = 0.65;
+            ctx.fillStyle = stats.color;
+            ctx.fillRect(c.x - 16, c.y - 16, 32, 32);
+            ctx.restore();
+        }
+
+        function drawSelectedTowerRange() {
+            const t = getSelectedTower();
+            if (!t) return;
+            t.drawRange('rgba(250, 204, 21, 0.95)');
+        }
+
+        let lastTs = 0;
+
+        function update(dt) {
+            // спавн врагов
+            if (gameState.waveInProgress) {
+                if (gameState.simTimeMs - gameState.lastSpawnMs >= gameState.spawnDelayMs) {
+                    spawnEnemy();
+                }
+            } else {
+                if (gameState.autoWave && gameState.interWaveCooldownMs > 0) {
+                    gameState.interWaveCooldownMs -= dt * 1000;
+                    if (gameState.interWaveCooldownMs <= 0) {
+                        gameState.interWaveCooldownMs = 0;
+                        startWave();
+                    }
+                }
+            }
+
+            // враги
+            for (let i = gameState.enemies.length - 1; i >= 0; i--) {
+                const e = gameState.enemies[i];
+                const reached = e.update(dt);
+                if (reached) {
+                    gameState.enemies.splice(i, 1);
+                    gameState.lives--;
+                    if (gameState.lives <= 0) {
+                        endGame();
+                        return;
+                    }
+                }
+            }
+
+            // башни
+            for (const t of gameState.towers) {
+                t.update(dt);
+            }
+
+            // снаряды
+            for (let i = gameState.projectiles.length - 1; i >= 0; i--) {
+                const p = gameState.projectiles[i];
+                const done = p.update(dt);
+                if (done) gameState.projectiles.splice(i, 1);
+            }
+
+            updateEffects(dt);
+
+            // окончание волны
+            if (gameState.waveInProgress && gameState.enemies.length === 0 && gameState.enemiesSpawned >= gameState.enemiesPerWave) {
+                finishWave();
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawGrid();
+
+            drawPlacementPreview();
+
+            // выбранная башня (дальность под всеми элементами)
+            drawSelectedTowerRange();
+
+            // враги
+            for (const e of gameState.enemies) e.draw();
+
+            // башни
+            const selected = getSelectedTower();
+            for (const t of gameState.towers) {
+                t.draw(selected && t.id === selected.id);
+            }
+
+            // снаряды
+            for (const p of gameState.projectiles) p.draw();
+
+            // эффекты
+            drawEffects();
+
+            // подсказка паузы
+            if (gameState.paused && !gameState.gameOver) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(0,0,0,0.35)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                ctx.font = 'bold 40px ui-sans-serif, system-ui';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('ПАУЗА', canvas.width / 2, canvas.height / 2);
+                ctx.restore();
+            }
+        }
+
+        function gameLoop(ts) {
+            if (!lastTs) lastTs = ts;
+            const rawDt = clamp((ts - lastTs) / 1000, 0, 0.05);
+            lastTs = ts;
+
+            if (!gameState.gameOver) {
+                if (gameState.paused) {
+                    // не даём dt накапливаться при долгой паузе
+                    gameState.simTimeMs += 0;
+                } else {
+                    const dt = rawDt * gameState.speed;
+                    gameState.simTimeMs += dt * 1000;
+                    update(dt);
+                }
+            }
+
+            draw();
+            updateUI();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function endGame() {
+            gameState.gameOver = true;
+            $('finalWave').textContent = gameState.wave;
+
+            bestWave = Math.max(bestWave, gameState.wave);
+            localStorage.setItem('td_bestWave', String(bestWave));
+            $('finalBestWave').textContent = bestWave;
+
+            $('gameOver').classList.remove('hidden');
+        }
+
+        // Управление (тач + мышь): pointer events
+        function handlePointerMove(e) {
+            if (!gameState.selectedTowerType) return;
+            const p = getCanvasPosFromEvent(e);
+            const cx = Math.floor(p.x / CELL_SIZE);
+            const cy = Math.floor(p.y / CELL_SIZE);
+            gameState.hoverCell = { cx, cy };
+        }
+
+        function handlePointerDown(e) {
+            if (gameState.gameOver) return;
+            canvas.setPointerCapture?.(e.pointerId);
+
+            const p = getCanvasPosFromEvent(e);
+            const cx = Math.floor(p.x / CELL_SIZE);
+            const cy = Math.floor(p.y / CELL_SIZE);
+
+            // строительство
+            if (gameState.selectedTowerType) {
+                gameState.hoverCell = { cx, cy };
+                if (canPlaceTower(cx, cy)) {
+                    const cost = towerTypes[gameState.selectedTowerType].cost;
+                    if (gameState.coins >= cost) {
+                        const c = cellCenter(cx, cy);
+                        gameState.towers.push(new Tower(c.x, c.y, gameState.selectedTowerType));
+                        gameState.coins -= cost;
+                        cancelBuild();
+                        try { if (navigator.vibrate) navigator.vibrate(16); } catch (_) {}
+                    }
+                } else {
+                    try { if (navigator.vibrate) navigator.vibrate([10, 50, 10]); } catch (_) {}
+                }
+                return;
+            }
+
+            // выбор башни
+            const tower = findTowerAt(p.x, p.y);
+            if (tower) {
+                gameState.selectedTowerId = tower.id;
+                showTowerPanel(tower);
+                return;
+            }
+
+            // тап по пустому месту — снять выбор
+            gameState.selectedTowerId = null;
+            hideTowerPanel();
+        }
+
+        canvas.addEventListener('pointermove', handlePointerMove);
+        canvas.addEventListener('pointerdown', handlePointerDown);
+
+        // Кнопки башен
+        $('basicTower').addEventListener('click', () => {
+            if (gameState.coins >= towerTypes.basic.cost && !gameState.gameOver) setSelectedTowerType('basic');
+        });
+        $('cannonTower').addEventListener('click', () => {
+            if (gameState.coins >= towerTypes.cannon.cost && !gameState.gameOver) setSelectedTowerType('cannon');
+        });
+        $('iceTower').addEventListener('click', () => {
+            if (gameState.coins >= towerTypes.ice.cost && !gameState.gameOver) setSelectedTowerType('ice');
+        });
+        $('cancelBuild').addEventListener('click', () => cancelBuild());
+
+        // Волны
+        $('startWave').addEventListener('click', () => startWave());
+
+        // Скорость
+        $('speed1').addEventListener('click', () => gameState.speed = 1);
+        $('speed2').addEventListener('click', () => gameState.speed = 2);
+        $('speed3').addEventListener('click', () => gameState.speed = 3);
+
+        // Пауза
+        $('pauseBtn').addEventListener('click', () => {
+            if (gameState.gameOver) return;
+            gameState.paused = !gameState.paused;
+            if (!gameState.paused) {
+                // сбросим таймер кадра, чтобы не было скачка
+                lastTs = 0;
+            }
+        });
+
+        // Авто-волна
+        $('autoWaveBtn').addEventListener('click', () => {
+            gameState.autoWave = !gameState.autoWave;
+            if (gameState.autoWave && !gameState.waveInProgress && !gameState.gameOver) {
+                gameState.interWaveCooldownMs = 800;
+            }
+        });
+
+        // Панель башни
+        $('closeTowerPanel').addEventListener('click', () => {
+            gameState.selectedTowerId = null;
+            hideTowerPanel();
+        });
+
+        $('upgradeTower').addEventListener('click', () => {
+            const t = getSelectedTower();
+            if (!t || gameState.gameOver) return;
+            const cost = t.getUpgradeCost();
+            if (gameState.coins < cost) return;
+
+            gameState.coins -= cost;
+            t.level++;
+            t.totalInvested += cost;
+            t.recalc();
+
+            try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) {}
+            showTowerPanel(t);
+        });
+
+        $('sellTower').addEventListener('click', () => {
+            const t = getSelectedTower();
+            if (!t || gameState.gameOver) return;
+            const value = t.getSellValue();
+            gameState.coins += value;
+            const idx = gameState.towers.indexOf(t);
+            if (idx !== -1) gameState.towers.splice(idx, 1);
+            gameState.selectedTowerId = null;
+            hideTowerPanel();
+
+            try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+        });
+
+        $('cycleTarget').addEventListener('click', () => {
+            const t = getSelectedTower();
+            if (!t || gameState.gameOver) return;
+            t.cycleTargetMode();
+            showTowerPanel(t);
+        });
+
+        // Рестарт
+        $('restart').addEventListener('click', () => {
+            gameState = makeInitialState();
+            $('gameOver').classList.add('hidden');
+            hideTowerPanel();
+            cancelBuild();
+            lastTs = 0;
+        });
+
+        // Инициализация
+        function init() {
+            gameState = makeInitialState();
+            $('finalBestWave').textContent = bestWave;
+            $('bestWave').textContent = bestWave;
+
+            // стартовая подсветка
+            gameState.speed = 1;
+            gameState.autoWave = true;
+            updateUI();
+            requestAnimationFrame(gameLoop);
+        }
+
+        init();
+    </script>
+</body>
+</html>
