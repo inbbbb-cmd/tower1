@@ -45,11 +45,6 @@
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-4">
 
-    <!-- Бейдж версии -->
-    <div class="fixed top-1 right-2 text-[10px] sm:text-xs text-white/40 select-none">
-        v0.4.0
-    </div>
-
     <div class="w-full max-w-[980px] text-white">
         <div class="flex flex-col gap-3">
             <div class="flex items-start justify-between gap-3">
@@ -62,14 +57,20 @@
                     </p>
                 </div>
 
-                <div class="chip rounded-xl px-3 py-2 text-xs sm:text-sm shrink-0">
-                    <div class="flex items-center gap-2">
-                        <span class="text-white/70">Рекорд (локально):</span>
-                        <span id="bestWave" class="font-bold text-yellow-200">1</span>
+                <!-- Правый верхний блок: рекорд/статус + видимый номер версии -->
+                <div class="flex flex-col items-end gap-1 shrink-0">
+                    <div class="chip rounded-xl px-3 py-2 text-xs sm:text-sm">
+                        <div class="flex items-center gap-2">
+                            <span class="text-white/70">Рекорд (локально):</span>
+                            <span id="bestWave" class="font-bold text-yellow-200">1</span>
+                        </div>
+                        <div class="flex items-center gap-2 mt-1">
+                            <span class="text-white/70">Статус:</span>
+                            <span id="status" class="font-semibold">Ожидание</span>
+                        </div>
                     </div>
-                    <div class="flex items-center gap-2 mt-1">
-                        <span class="text-white/70">Статус:</span>
-                        <span id="status" class="font-semibold">Ожидание</span>
+                    <div class="text-[10px] sm:text-xs text-white/65">
+                        версия: <span class="font-semibold">v0.4.1</span>
                     </div>
                 </div>
             </div>
@@ -226,7 +227,6 @@
         // --- Генератор случайного маршрута ---
         function generateRandomPath() {
             const points = [];
-            // старт не у самых краёв по вертикали
             let x = 0;
             let y = 2 + Math.floor(Math.random() * (ROWS - 4)); // [2 .. ROWS-3]
             points.push({ x, y });
@@ -300,12 +300,6 @@
 
         function cellCenter(cx, cy) {
             return { x: cx * CELL_SIZE + CELL_SIZE / 2, y: cy * CELL_SIZE + CELL_SIZE / 2 };
-        }
-
-        function dist(a, b) {
-            const dx = a.x - b.x;
-            const dy = a.y - b.y;
-            return Math.hypot(dx, dy);
         }
 
         function clamp(v, a, b) {
@@ -549,7 +543,7 @@
                 ctx.fillStyle = 'rgba(0,0,0,0.7)';
                 ctx.fillRect(this.x - w / 2, this.y - this.radius - 16, w, h);
                 ctx.fillStyle = '#10B981';
-                ctx.fillRect(this.x - w / 2, this.y - this.radius - 16, w * clamp(this.hp / this.maxHp, 0, 1), h);
+                ctx.fillRect(this.x - w / 2, this.y - this.radius - 16, w * (this.hp / this.maxHp), h);
 
                 if (this.slowRemaining > 0) {
                     ctx.strokeStyle = 'rgba(6, 182, 212, 0.95)';
@@ -883,11 +877,9 @@
 
             gameState.coins += 10 + Math.floor(gameState.wave * 2);
 
-            // если до этого была пауза (после смены локации), снимаем её
             gameState.paused = false;
         }
 
-        // --- ЛОГИКА ПЕРЕХОДА НА НОВЫЙ УРОВЕНЬ/ЛОКАЦИЮ ---
         function handleLocationProgression() {
             const prevLevel = gameState.locationLevel;
             const newLevel = 1 + Math.floor((gameState.wave - 1) / 5); // каждые 5 волн новая "глава"
@@ -895,14 +887,11 @@
             if (newLevel > prevLevel) {
                 gameState.locationLevel = newLevel;
 
-                // смена локации и нового маршрута
                 changeLocationRandom();
 
-                // небольшой бонус за новую локацию
                 gameState.coins += 40 * newLevel;
                 gameState.lives = Math.min(gameState.lives + 2, 20);
 
-                // --- Сброс башен и поля, но сохранение прогресса ---
                 gameState.towers = [];
                 gameState.projectiles = [];
                 gameState.effects = [];
@@ -914,12 +903,10 @@
                 gameState.selectedTowerId = null;
                 gameState.hoverCell = null;
 
-                // отключаем авто-волны и ставим паузу, чтобы игрок спокойно перестроился
                 gameState.autoWave = false;
                 gameState.interWaveCooldownMs = 0;
                 gameState.paused = true;
 
-                // сбрасываем подсветку кнопок и прячем панель башни
                 ['basicTower', 'cannonTower', 'iceTower'].forEach(id => {
                     const btn = $(id);
                     if (btn) btn.classList.remove('glow');
@@ -940,7 +927,6 @@
 
             gameState.coins += 45 + gameState.wave * 10;
 
-            // прогресс по "главам" и смена локации (со случайным путём и сбросом башен)
             handleLocationProgression();
 
             if (gameState.autoWave) {
@@ -1077,7 +1063,7 @@
             for (let i = gameState.effects.length - 1; i >= 0; i--) {
                 const fx = gameState.effects[i];
                 fx.t += dt;
-                const p = clamp(fx.t / fx.life, 0, 1);
+                const p = Math.min(fx.t / fx.life, 1);
                 fx.r = fx.maxR * p;
                 if (p >= 1) gameState.effects.splice(i, 1);
             }
@@ -1085,7 +1071,7 @@
 
         function drawEffects() {
             for (const fx of gameState.effects) {
-                const p = clamp(fx.t / fx.life, 0, 1);
+                const p = Math.min(fx.t / fx.life, 1);
                 const alpha = (1 - p) * (fx.type === 'explosion' ? 0.55 : 0.45);
                 ctx.save();
                 ctx.globalAlpha = alpha;
@@ -1211,7 +1197,7 @@
 
         function gameLoop(ts) {
             if (!lastTs) lastTs = ts;
-            const rawDt = clamp((ts - lastTs) / 1000, 0, 0.05);
+            const rawDt = Math.min((ts - lastTs) / 1000, 0.05);
             lastTs = ts;
 
             if (!gameState.gameOver) {
@@ -1227,7 +1213,6 @@
             requestAnimationFrame(gameLoop);
         }
 
-        // Отправка результата в Telegram-бота
         function sendResultToTelegram() {
             if (!tg || !tg.sendData) return;
 
@@ -1242,7 +1227,8 @@
                 score: gameState.wave,
                 wave: gameState.wave,
                 coins: gameState.coins,
-                duration_ms: Math.round(gameState.simTimeMs)
+                duration_ms: Math.round(gameState.simTimeMs),
+                game_version: 'v0.4.1'
             };
 
             try {
